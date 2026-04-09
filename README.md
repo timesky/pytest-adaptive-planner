@@ -1,10 +1,9 @@
 # pytest-adaptive-planner 技能
 
-**版本**: v1.1  
+**版本**: v1.2  
 **目标**: 解决"单元测试通过，集成测试/上线后发现 bug"的问题，同时积累测试用例，减少人工重复劳动
 
-**实施日期**: 2026-04-09  
-**实施日志**: [implementation_log.md](./implementation_log.md)
+**仓库**: https://github.com/timesky/pytest-adaptive-planner
 
 ---
 
@@ -40,19 +39,30 @@ python skills/pytest_adaptive_planner.py create
 
 **做什么**:
 - 创建标准目录：`unit/`, `integration/`, `api/`, `fixtures/`
-- 创建 `.env.test.example`
+- 创建 `.env.test` (物理隔离测试库)
 - 固化规则到 `tests/CLAUDE.md`
 
 **验收标准**:
 - [ ] `tests/` 目录结构符合规范
 - [ ] `tests/CLAUDE.md` 包含完整规则
-- [ ] `.env.test.example` 文件存在
+- [ ] `.env.test` 文件存在
+
+**输出示例**:
+```
+tests/
+├── unit/                # 纯单元测试
+├── integration/         # Service 级集成测试
+├── api/                 # 端到端接口测试
+├── fixtures/            # 共享资源
+│   └── json_samples/    # JSON 样本库
+└── CLAUDE.md            # 测试规范
+```
 
 ### 阶段 2: refactor (存量迁移与覆盖提升)
 
 **做什么**:
-- 迁移根目录遗留测试文件到对应子目录
-- 检测 Mock 违规（禁止 Mock 内部逻辑）
+- 迁移根目录遗留测试文件到标准目录
+- 清洗 Mock（禁止 Mock 内部逻辑）
 - 运行覆盖率检查（目标 80%）
 
 **验收标准**:
@@ -61,17 +71,32 @@ python skills/pytest_adaptive_planner.py create
 - [ ] 无违规 Mock
 - [ ] 覆盖率 >= 80%
 
+**Mock 边界**:
+| 允许 Mock | 禁止 Mock |
+|-----------|-----------|
+| 外部 HTTP API | 内部 services 方法 |
+| 数据库连接（非 DB 测试时） | 业务逻辑函数 |
+| 第三方 SDK 客户端 | 工具类方法 |
+
 ### 阶段 3: create (业务补全与边界覆盖)
 
 **做什么**:
 - 为核心业务服务添加边界测试
 - 使用真实 API 调用复刻业务场景
-- 保存经验到 Memorix（临时存储）
+- 保存经验到日志
 
 **验收标准**:
 - [ ] 核心业务服务异常场景覆盖率 100%
 - [ ] 所有业务场景使用真实 API 调用
 - [ ] 经验记录已保存
+
+**业务场景复刻流程**:
+```
+Auth → Ingestion → Action → Assert
+  ↓         ↓         ↓        ↓
+获取 JWT   管理 API   加载样本  验证结果
+        插入规则   修改字段
+```
 
 ---
 
@@ -93,13 +118,16 @@ def test_order_create(order_create_payload):
     assert resp.status_code == 200
 ```
 
-### Mock 边界
+### 环境隔离
 
-| 允许 Mock | 禁止 Mock |
-|-----------|-----------|
-| 外部 HTTP API | 内部 services 方法 |
-| 数据库连接（非 DB 测试时） | 业务逻辑函数 |
-| 第三方 SDK 客户端 | 工具类方法 |
+> **重要**: 单元测试不应修改系统软件版本。正式代码都是可执行的，测试环境配置应在 `.env.test` 中独立管理。
+
+```bash
+# .env.test 示例
+SQLALCHEMY_DATABASE_URI=mysql+aiomysql://user:pass@host:3306/flight_fare_test
+MONGO_URL=mongodb://localhost:27017/test_flight_fare
+REDIS_URL=redis://localhost:6379/15
+```
 
 ---
 
@@ -116,7 +144,7 @@ def test_order_create(order_create_payload):
     ↓
 分析失败、覆盖率缺口
     ↓
-memorix_store 临时经验
+记录经验到 implementation_log.md
     ↓
 人工审核确认
     ↓
@@ -127,37 +155,45 @@ skill-creator 优化 SKILL.md
 
 ---
 
+## 常用执行指令
+
+```bash
+# 全量测试 (CI/发布前)
+pytest tests/
+
+# 快速验证 (开发中)
+pytest tests/unit/
+
+# 覆盖率检查
+pytest tests/ --cov=app --cov-report=term-missing
+
+# 覆盖率 HTML 报告
+pytest tests/ --cov=app --cov-report=html:coverage_report
+
+# 单用例调试
+pytest tests/unit/test_xxx.py -vv -s
+```
+
+---
+
 ## 文件清单
 
 | 文件 | 用途 |
 |------|------|
-| `.claude/commands/pytest-adaptive-planner.md` | Claude Code Slash Command 定义 |
-| `skills/pytest_adaptive_planner.py` | Python 执行器（可独立运行） |
-| `tests/CLAUDE.md` | 测试规范固化文件 |
-| `tests/fixtures/json_samples/` | JSON 样本库 |
-| `.env.test.example` | 测试环境配置模板 |
+| `SKILL.md` | 技能定义（Claude Code 加载） |
+| `README.md` | 技能使用文档 |
+| `implementation_log.md` | 实施经验记录 |
+| `.gitignore` | Git 忽略规则 |
 
 ---
 
 ## 常见问题
 
 ### Q: 为什么测试失败了？
-A: 先检查是否安装了测试依赖：`pip install pytest pytest-asyncio httpx sqlalchemy`
+A: 先检查是否安装了测试依赖：`pip install pytest pytest-asyncio pytest-cov`
 
 ### Q: 测试环境配置问题？
-A: 确保 `.env.test` 配置正确：
-```bash
-# 数据库配置（示例）
-SQLALCHEMY_DATABASE_URI=mysql+aiomysql://root:password@host:3306/flight_fare_test
-MONGO_URL=mongodb://localhost:27017/test_flight_fare
-REDIS_URL=redis://localhost:6379/15
-```
-
-### Q: pymongo/motor 导入错误？
-A: 使用兼容版本组合：
-```bash
-pip install pymongo==4.7.3 motor==3.5.1
-```
+A: 确保 `.env.test` 配置正确，使用独立的测试数据库
 
 ### Q: 如何添加新的 JSON 样本？
 A: 在 `tests/fixtures/json_samples/` 目录下创建 `.json` 文件，然后在 `conftest.py` 添加对应 fixture
@@ -167,9 +203,6 @@ A: 删除 `MagicMock`/`AsyncMock` 对内部方法的包装，改为准备真实�
 
 ### Q: 覆盖率不达标怎么办？
 A: 运行 `pytest --cov=app --cov-report=term-missing` 查看未覆盖的行，针对性补充测试
-
-### Q: 如何查看实施日志？
-A: 查看 [implementation_log.md](./implementation_log.md) 了解详细的配置教训和最佳实践
 
 ---
 

@@ -47,3 +47,7 @@ Thumbs.db
 # Local configuration (keep .env.test.example in repo)
 .env.test
 .env.local
+
+# Claude Code state (project-specific, not for skill repo)
+.claude/
+.omc/
